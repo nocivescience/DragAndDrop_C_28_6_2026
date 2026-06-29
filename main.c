@@ -1,14 +1,14 @@
 #include <SDL2/SDL.h>
-#include <SDL2/SDL_ttf.h> // <--- Nueva biblioteca para texto
+#include <SDL2/SDL_ttf.h>
 #include <stdbool.h>
+#include <stdio.h> // -> NUEVO: Necesario para usar sprintf y formatear el texto
 
 const int SCREEN_WIDTH = 800;
 const int SCREEN_HEIGHT = 600;
 
 int main(int argc, char* argv[]) {
-    // Inicializar SDL2 y SDL_ttf
     if (SDL_Init(SDL_INIT_VIDEO) < 0) return 1;
-    if (TTF_Init() == -1) { // <--- Inicializar el sistema de texto
+    if (TTF_Init() == -1) {
         SDL_Log("No se pudo inicializar SDL_ttf: %s", TTF_GetError());
         return 1;
     }
@@ -18,30 +18,22 @@ int main(int argc, char* argv[]) {
                                           SCREEN_WIDTH, SCREEN_HEIGHT, SDL_WINDOW_SHOWN);
     SDL_Renderer* renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
 
-    // -------------------------------------------------------------
-    // CONFIGURACIÓN DEL TEXTO
-    // -------------------------------------------------------------
-    // 1. Cargar la fuente (Asegúrate de tener "fuente.ttf" en la carpeta)
-    TTF_Font* font = TTF_OpenFont("arial.ttf", 24); // Nombre y tamaño de letra
+    TTF_Font* font = TTF_OpenFont("arial.ttf", 24);
     if (!font) {
         SDL_Log("No se pudo cargar la fuente: %s. ¡Asegúrate de que el archivo existe!", TTF_GetError());
-        // Si no tienes fuente, creamos una ventana igual pero avisamos
     }
 
-    // 2. Crear una superficie con el texto (Color blanco)
+    // Texto estático original (¡Hola Mundo!)
     SDL_Color textColor = {255, 255, 255, 255};
     SDL_Surface* textSurface = TTF_RenderText_Blended(font, "¡Hola Mundo desde SDL2!", textColor);
-    
-    // 3. Convertir esa superficie en una textura que la tarjeta gráfica entienda
     SDL_Texture* textTexture = SDL_CreateTextureFromSurface(renderer, textSurface);
-
-    // 4. Definir dónde se va a dibujar el texto (Posición x=50, y=50)
-    // Usamos las dimensiones reales del texto generado automáticamente
     SDL_Rect textRect = { .x = 50, .y = 50, .w = textSurface->w, .h = textSurface->h };
-
-    // Ya no necesitamos la superficie, la liberamos para ahorrar memoria
     SDL_FreeSurface(textSurface);
-    // -------------------------------------------------------------
+
+    // -> NUEVO: Variables para la leyenda de coordenadas dinámicas
+    SDL_Texture* coordTexture = NULL;
+    SDL_Rect coordRect = {0, 0, 0, 0};
+    char coordBuffer[50]; // Buffer para guardar el texto "X: ... Y: ..."
 
     // Cuadrado drag and drop
     SDL_Rect box = { .x = 350, .y = 250, .w = 100, .h = 100 };
@@ -57,6 +49,7 @@ int main(int argc, char* argv[]) {
             else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
                 int mouse_x = event.button.x;
                 int mouse_y = event.button.y;
+
                 if (mouse_x >= box.x && mouse_x <= (box.x + box.w) &&
                     mouse_y >= box.y && mouse_y <= (box.y + box.h)) {
                     is_dragging = true;
@@ -73,13 +66,44 @@ int main(int argc, char* argv[]) {
             }
         }
 
+        // -------------------------------------------------------------
+        // -> NUEVO: ACTUALIZACIÓN DINÁMICA DE LA LEYENDA (Coordenadas)
+        // -------------------------------------------------------------
+        // 1. Creamos la cadena de texto con la posición actual de la ventana
+        sprintf(coordBuffer, "Box X: %d, Y: %d", box.x, box.y);
+
+        // 2. Destruimos la textura anterior para evitar fugas de memoria (Memory Leaks)
+        if (coordTexture) {
+            SDL_DestroyTexture(coordTexture);
+        }
+
+        // 3. Creamos la nueva superficie y textura con los datos actualizados
+        SDL_Surface* coordSurface = TTF_RenderText_Blended(font, coordBuffer, textColor);
+        if (coordSurface) {
+            coordTexture = SDL_CreateTextureFromSurface(renderer, coordSurface);
+            
+            // 4. Calcular posición en la ESQUINA SUPERIOR DERECHA
+            coordRect.w = coordSurface->w;
+            coordRect.h = coordSurface->h;
+            coordRect.x = SCREEN_WIDTH - coordRect.w - 20; // Ancho de pantalla - ancho del texto - 20px de margen
+            coordRect.y = 20;                              // 20px de margen desde el tope superior
+
+            SDL_FreeSurface(coordSurface);
+        }
+        // -------------------------------------------------------------
+
         // Renderizado
         SDL_SetRenderDrawColor(renderer, 30, 30, 30, 255);
         SDL_RenderClear(renderer);
 
-        // Dibujar el texto en la pantalla
+        // Dibujar el texto estático
         if (textTexture) {
             SDL_RenderCopy(renderer, textTexture, NULL, &textRect);
+        }
+
+        // -> NUEVO: Dibujar la leyenda de coordenadas en la esquina superior derecha
+        if (coordTexture) {
+            SDL_RenderCopy(renderer, coordTexture, NULL, &coordRect);
         }
 
         // Dibujar el cuadrado
@@ -92,12 +116,13 @@ int main(int argc, char* argv[]) {
 
     // Limpieza
     if (textTexture) SDL_DestroyTexture(textTexture);
+    if (coordTexture) SDL_DestroyTexture(coordTexture); // -> NUEVO
     if (font) TTF_CloseFont(font);
     
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     
-    TTF_Quit(); // Cerrar SDL_ttf
+    TTF_Quit();
     SDL_Quit();
 
     return 0;
